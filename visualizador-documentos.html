@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>:: Visualizador de Documentos ::</title>
+<style>
+  :root{
+    --azul:#2c5aa0; --azul-escuro:#1e3f70; --cinza-borda:#d5dbe3;
+    --cinza-bg:#f4f6f9; --hover:#e8f0fb; --sel:#cfe0f7; --sel-borda:#2c5aa0;
+    --texto:#233; --link:#1155cc; --verde:#2e7d32; --pasta:#e8a33d;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:"Segoe UI",Arial,sans-serif;font-size:13px;color:var(--texto)}
+  body{display:flex;flex-direction:column;overflow:hidden}
+
+  /* Barra superior (info do processo) */
+  header{background:var(--azul);color:#fff;padding:6px 12px;display:flex;align-items:center;gap:16px;flex-shrink:0}
+  header .proc{font-weight:600;font-size:14px}
+  header .meta{font-size:12px;opacity:.9}
+  header .proc[contenteditable],header .meta[contenteditable]{outline:none;border-radius:3px;padding:1px 4px;min-width:40px}
+  header .proc[contenteditable]:hover,header .meta[contenteditable]:hover,
+  header .proc[contenteditable]:focus,header .meta[contenteditable]:focus{background:rgba(255,255,255,.14)}
+  header .spacer{flex:1}
+  header button{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.35);
+    padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px}
+  header button:hover{background:rgba(255,255,255,.28)}
+
+  /* Corpo: painéis */
+  main{flex:1;display:flex;min-height:0}
+
+  /* ---------- SIDEBAR (árvore) ---------- */
+  #sidebar{width:410px;min-width:220px;max-width:60%;background:#fff;border-right:1px solid var(--cinza-borda);
+    display:flex;flex-direction:column;min-height:0;position:relative}
+  #toolbar,#toolbar2{padding:6px;border-bottom:1px solid var(--cinza-borda);background:var(--cinza-bg);
+    display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+  #toolbar2{padding-top:0;border-top:none}
+  #toolbar .search{flex:1;min-width:120px;display:flex}
+  #toolbar input[type=search]{flex:1;padding:5px 8px;border:1px solid var(--cinza-borda);border-radius:4px;font-size:12px}
+  .tbtn{background:#fff;border:1px solid var(--cinza-borda);border-radius:4px;padding:5px 8px;cursor:pointer;
+    font-size:12px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .tbtn:hover{background:var(--hover);border-color:var(--azul)}
+
+  #paginacao{padding:4px 8px;border-bottom:1px solid var(--cinza-borda);font-size:12px;color:#556;
+    display:flex;align-items:center;gap:8px;background:#fbfcfe}
+  #paginacao .count{margin-left:auto;color:#889}
+
+  #tree{flex:1;overflow:auto;padding:4px 0}
+  .tree-empty{padding:40px 18px;text-align:center;color:#889;font-size:12px;line-height:1.8}
+  .tree-empty b{color:#556}
+
+  #footer{padding:5px 10px;border-top:1px solid var(--cinza-borda);background:var(--cinza-bg);
+    font-size:11px;color:#667;line-height:1.5;flex-shrink:0}
+  #footer .sep{margin:0 6px;color:#bbb}
+
+  /* Nós da árvore (estilo jstree) */
+  .node{user-select:none}
+  .node-row{display:flex;align-items:center;gap:4px;padding:2px 8px 2px 0;cursor:pointer;position:relative;line-height:20px}
+  .node-row:hover{background:var(--hover)}
+  .node-row.sel{background:var(--sel);box-shadow:inset 3px 0 0 var(--sel-borda)}
+  .ocl{width:16px;height:16px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;
+    color:#889;cursor:pointer;transition:transform .12s}
+  .ocl.leaf{visibility:hidden}
+  .node.collapsed > .node-children{display:none}
+  .node.collapsed > .node-row .ocl{transform:rotate(-90deg)}
+  .chk{width:14px;height:14px;flex-shrink:0;accent-color:var(--azul)}
+  .icon{width:16px;height:16px;flex-shrink:0}
+  .icon.pasta{color:var(--pasta)}
+  .icon.doc{color:#c0392b}
+  .icon.html{color:#2c5aa0}
+  .icon.img{color:#2e7d32}
+  .label{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .evento > .node-row .label{font-weight:600}
+  .label .num{color:#889;font-weight:400;margin-right:4px}
+  .label .data{color:#889;font-weight:400;font-size:11px;margin-left:6px}
+  .doc .label{color:var(--link)}
+  .node-row.sel .doc .label,.node-row.sel .label{color:inherit}
+  .node-children{margin-left:14px;border-left:1px dotted #d6dbe3}
+  mark{background:#ffe58a;color:inherit;border-radius:2px}
+  .hidden{display:none !important}
+  .tag{font-size:9px;font-weight:700;letter-spacing:.4px;border-radius:3px;padding:0 4px;margin-left:5px;vertical-align:1px}
+  .tag.pdf{background:#fde8e6;color:#c0392b}
+  .tag.html{background:#e3edfb;color:#2c5aa0}
+  .tag.img{background:#e3f5e5;color:#2e7d32}
+  .badges{font-size:10px;color:#96a0ad;margin-left:5px}
+  .row-actions{display:none;gap:2px;margin-left:4px;flex-shrink:0}
+  .node-row:hover .row-actions{display:inline-flex}
+  .rowbtn{border:none;background:transparent;cursor:pointer;font-size:12px;color:#667;padding:0 3px;border-radius:3px;line-height:18px}
+  .rowbtn:hover{background:#fff;color:var(--azul)}
+
+  /* ---------- Divisória arrastável ---------- */
+  #gutter{width:6px;background:var(--cinza-borda);cursor:col-resize;flex-shrink:0}
+  #gutter:hover{background:var(--azul)}
+
+  /* ---------- VIEWER ---------- */
+  #viewer{flex:1;display:flex;flex-direction:column;min-width:0;background:#525659}
+  #viewer-bar{background:#323639;color:#eee;padding:5px 10px;display:flex;align-items:center;gap:8px;font-size:12px;flex-shrink:0;flex-wrap:wrap}
+  #viewer-bar .doc-title{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32%}
+  #viewer-bar .spacer{flex:1}
+  #viewer-bar button{background:#4a4f52;color:#eee;border:1px solid #5a5f62;border-radius:4px;padding:4px 8px;
+    cursor:pointer;font-size:12px;white-space:nowrap}
+  #viewer-bar button:hover{background:#5a5f62}
+  #viewer-bar button:disabled{opacity:.4;cursor:default}
+  #viewer-bar .vsep{width:1px;height:16px;background:#5a5f62}
+  #saveStatus{font-size:11px;color:#9fd89f;white-space:nowrap}
+
+  #fmtbar{background:#2b2f31;padding:4px 8px;display:flex;gap:3px;flex-wrap:wrap;flex-shrink:0;align-items:center}
+  #fmtbar button{background:#4a4f52;color:#eee;border:1px solid #5a5f62;border-radius:4px;min-width:28px;height:24px;
+    cursor:pointer;font-size:12px;line-height:1}
+  #fmtbar button:hover{background:#5a5f62}
+  #fmtbar .fsep{width:1px;height:18px;background:#5a5f62;margin:0 4px}
+  #fmtbar .fnote{color:#9aa;font-size:11px;margin-left:auto}
+
+  #pdf-frame{flex:1;width:100%;border:0;background:#525659}
+  #placeholder{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#c8ccce;gap:12px;text-align:center;padding:24px}
+  #placeholder svg{width:64px;height:64px;opacity:.5}
+  #placeholder .hint{font-size:12px;max-width:400px;line-height:1.6;opacity:.85}
+
+  /* ---------- PAINEL DIREITO (marcadores/marcações) ---------- */
+  #panel{width:300px;flex-shrink:0;background:#fff;border-left:1px solid var(--cinza-borda);display:flex;flex-direction:column;min-height:0}
+  #panel-doc{font-size:11px;color:#889;padding:8px 12px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #panel-tabs{display:flex;gap:2px;padding:0 8px;border-bottom:1px solid var(--cinza-borda)}
+  .ptab{flex:1;text-align:center;padding:6px 4px;cursor:pointer;font-size:12px;border:1px solid transparent;border-bottom:none;
+    border-radius:6px 6px 0 0;color:#667;position:relative;top:1px}
+  .ptab.on{background:#fff;border-color:var(--cinza-borda);color:var(--azul);font-weight:600}
+  #panel-body{flex:1;overflow:auto;padding:8px}
+  #panel-foot{padding:8px;border-top:1px solid var(--cinza-borda)}
+  .pbtn{width:100%;background:var(--azul);color:#fff;border:none;border-radius:4px;padding:7px;cursor:pointer;font-size:12px}
+  .pbtn:hover{background:var(--azul-escuro)}
+  .pbtn:disabled{opacity:.5;cursor:default}
+  .pitem{border:1px solid var(--cinza-borda);border-radius:5px;padding:6px 26px 6px 8px;margin-bottom:6px;cursor:pointer;position:relative}
+  .pitem:hover{background:var(--hover)}
+  .pitem.mk{border-left:4px solid var(--mkcor,#f9d949)}
+  .pitem .pnome{font-weight:600;font-size:12px}
+  .pitem .pmeta{font-size:11px;color:#889;margin-top:2px}
+  .pitem .ptexto{font-size:12px;margin-top:3px;white-space:pre-wrap;word-break:break-word}
+  .pitem .pacts{position:absolute;top:3px;right:3px;display:none;flex-direction:column;gap:2px}
+  .pitem:hover .pacts{display:flex}
+  .panel-empty{color:#889;font-size:12px;text-align:center;padding:24px 12px;line-height:1.7}
+
+  /* ---------- Modal ---------- */
+  #modal-overlay{position:fixed;inset:0;background:rgba(20,30,45,.5);display:flex;align-items:center;justify-content:center;z-index:100}
+  #modal{background:#fff;border-radius:8px;min-width:340px;max-width:460px;width:92%;box-shadow:0 10px 40px rgba(0,0,0,.35);overflow:hidden}
+  #modal-title{background:var(--azul);color:#fff;padding:10px 14px;font-weight:600;font-size:13px}
+  #modal-body{padding:14px;display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow:auto}
+  #modal-body label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#556;font-weight:600}
+  #modal-body input,#modal-body select,#modal-body textarea{padding:6px 8px;border:1px solid var(--cinza-borda);
+    border-radius:4px;font-size:13px;font-family:inherit;font-weight:400}
+  #modal-body textarea{min-height:80px;resize:vertical}
+  #modal-actions{padding:10px 14px;border-top:1px solid var(--cinza-borda);display:flex;justify-content:flex-end;gap:8px}
+  #modal-actions button{padding:6px 16px;border-radius:4px;cursor:pointer;font-size:13px}
+  #modal-cancel{background:#fff;border:1px solid var(--cinza-borda)}
+  #modal-ok{background:var(--azul);color:#fff;border:1px solid var(--azul)}
+  .mhint{font-size:11px;color:#889;line-height:1.5;font-weight:400}
+  .cores{display:flex;gap:8px}
+  .cor-chip{width:26px;height:26px;border-radius:50%;cursor:pointer;border:2px solid transparent;display:inline-block}
+  .cor-chip.selected{border-color:#233}
+
+  /* ---------- Toast ---------- */
+  #toast{position:fixed;bottom:16px;right:16px;background:#233;color:#fff;padding:10px 16px;border-radius:6px;font-size:12px;
+    z-index:200;max-width:360px;box-shadow:0 4px 16px rgba(0,0,0,.3);transition:opacity .3s;line-height:1.5}
+  #toast.hidden{opacity:0;pointer-events:none}
+
+  /* drop de arquivos */
+  body.dragging #sidebar::after{content:"Solte PDFs, HTML ou imagens aqui";position:absolute;inset:0;background:rgba(44,90,160,.9);
+    color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;z-index:50;pointer-events:none}
+</style>
+</head>
+<body>
+<header>
+  <span class="proc" id="hProc" title="Clique para editar">Processo nº 1002166-17.2026.8.13.0145</span>
+  <span class="meta" id="hMeta" title="Clique para editar">Visualização de Documentos</span>
+  <span class="spacer"></span>
+  <button id="btnAddFiles" title="Carregar PDFs, HTML ou imagens do computador">+ Adicionar arquivos</button>
+  <input type="file" id="fileInput" accept=".pdf,.html,.htm,.png,.jpg,.jpeg,.gif,.webp,application/pdf,text/html,image/*" multiple hidden>
+  <input type="file" id="backupInput" accept=".json,application/json" hidden>
+</header>
+
+<main>
+  <!-- ================= SIDEBAR ================= -->
+  <aside id="sidebar">
+    <div id="toolbar">
+      <div class="search">
+        <input type="search" id="busca" placeholder="Pesquisar documentos e marcações…" autocomplete="off">
+      </div>
+      <button class="tbtn" id="btnExpand" title="Expandir todos os eventos">Expandir</button>
+      <button class="tbtn" id="btnCollapse" title="Recolher todos os eventos">Recolher</button>
+    </div>
+    <div id="toolbar2">
+      <button class="tbtn" id="btnNovoHtml" title="Criar um documento HTML editável (anotações, minutas…)">✚ Novo HTML</button>
+      <button class="tbtn" id="btnNovoEvento" title="Criar um novo evento (pasta)">＋ Evento</button>
+      <button class="tbtn" id="btnBaixarSel" title="Baixar documentos selecionados">Baixar sel.</button>
+      <button class="tbtn" id="btnExportar" title="Exportar TODOS os documentos e marcações para um arquivo de backup">⭳ Backup</button>
+      <button class="tbtn" id="btnImportar" title="Restaurar um backup exportado anteriormente">⭱ Restaurar</button>
+    </div>
+    <div id="paginacao">
+      <span>Ordenar:</span>
+      <button class="tbtn" id="btnOrdem" style="padding:2px 6px">Mais recentes ▾</button>
+      <span class="count" id="contador">0 eventos</span>
+    </div>
+    <div id="tree"><!-- árvore renderizada aqui --></div>
+    <div id="footer"></div>
+  </aside>
+
+  <div id="gutter"></div>
+
+  <!-- ================= VIEWER ================= -->
+  <section id="viewer">
+    <div id="viewer-bar">
+      <span class="doc-title" id="vTitle">Nenhum documento aberto</span>
+      <span id="saveStatus"></span>
+      <span class="spacer"></span>
+      <button id="vPrev" title="Documento anterior">‹</button>
+      <button id="vNext" title="Próximo documento">›</button>
+      <span class="vsep"></span>
+      <button id="vBM" title="Criar marcador de página com nome">★ Marcador</button>
+      <button id="vNote" title="Criar marcação/anotação neste documento">✎ Marcação</button>
+      <span class="vsep"></span>
+      <button id="vEdit" class="hidden" title="Editar este documento HTML">✎ Editar</button>
+      <button id="vPrint" title="Imprimir">Imprimir</button>
+      <button id="vOpen" title="Abrir em nova aba">Abrir ↗</button>
+      <button id="vDown" title="Baixar">Baixar ⭳</button>
+      <span class="vsep"></span>
+      <button id="vPanel" title="Mostrar/ocultar painel de marcadores e marcações">☰ Painel</button>
+    </div>
+    <div id="fmtbar" class="hidden">
+      <button data-cmd="bold" title="Negrito"><b>B</b></button>
+      <button data-cmd="italic" title="Itálico"><i>I</i></button>
+      <button data-cmd="underline" title="Sublinhado"><u>S</u></button>
+      <button data-cmd="strikeThrough" title="Tachado"><s>T</s></button>
+      <span class="fsep"></span>
+      <button data-cmd="hiliteColor" data-val="#fff59d" title="Destacar em amarelo" style="background:#fff59d;color:#333">A</button>
+      <button data-cmd="hiliteColor" data-val="#c8f7c5" title="Destacar em verde" style="background:#c8f7c5;color:#333">A</button>
+      <button data-cmd="hiliteColor" data-val="#ffd6e0" title="Destacar em rosa" style="background:#ffd6e0;color:#333">A</button>
+      <button data-cmd="hiliteColor" data-val="transparent" title="Remover destaque">⌫</button>
+      <span class="fsep"></span>
+      <button data-cmd="foreColor" data-val="#c0392b" title="Texto vermelho" style="color:#ff8a80">A</button>
+      <button data-cmd="foreColor" data-val="#1a56b0" title="Texto azul" style="color:#8ab4f8">A</button>
+      <button data-cmd="foreColor" data-val="#111111" title="Texto preto">A</button>
+      <span class="fsep"></span>
+      <button data-cmd="insertUnorderedList" title="Lista">•≡</button>
+      <button data-cmd="insertOrderedList" title="Lista numerada">1≡</button>
+      <button data-cmd="removeFormat" title="Limpar formatação">✕f</button>
+      <span class="fsep"></span>
+      <button data-cmd="undo" title="Desfazer">↶</button>
+      <button data-cmd="redo" title="Refazer">↷</button>
+      <span class="fnote">Modo de edição — as alterações são salvas automaticamente</span>
+    </div>
+    <iframe id="pdf-frame" class="hidden" title="Leitor de documentos"></iframe>
+    <div id="placeholder">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+      <div>Selecione um documento na árvore à esquerda</div>
+      <div class="hint">Clique em <b>+ Adicionar arquivos</b> (ou arraste PDFs, HTML e imagens para a barra lateral).
+        Os arquivos ficam <b>incorporados neste navegador</b> — junto com seus marcadores de página e marcações —
+        e continuam disponíveis quando você voltar. Use <b>⭳ Backup</b> de tempos em tempos para guardar uma cópia de tudo.</div>
+    </div>
+  </section>
+
+  <!-- ================= PAINEL DIREITO ================= -->
+  <aside id="panel">
+    <div id="panel-doc">nenhum documento aberto</div>
+    <div id="panel-tabs">
+      <span class="ptab on" data-tab="marcadores">★ Marcadores</span>
+      <span class="ptab" data-tab="marcacoes">✎ Marcações</span>
+    </div>
+    <div id="panel-body"></div>
+    <div id="panel-foot"><button class="pbtn" id="panelAdd" disabled>+ Adicionar</button></div>
+  </aside>
+</main>
+
+<!-- Modal genérico -->
+<div id="modal-overlay" class="hidden">
+  <div id="modal">
+    <div id="modal-title"></div>
+    <div id="modal-body"></div>
+    <div id="modal-actions">
+      <button id="modal-cancel">Cancelar</button>
+      <button id="modal-ok">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script>
+'use strict';
+/* ============================================================
+   Visualizador de Documentos — leitor de PDF/HTML com persistência
+   - Árvore de eventos/documentos (estilo eproc) na esquerda
+   - Arquivos INCORPORADOS: gravados no IndexedDB do navegador,
+     não se perdem ao fechar a página
+   - Marcadores de página com nome + marcações (anotações) por
+     documento, também persistentes
+   - Documentos HTML são editáveis, com salvamento automático
+   - Backup/restauração completa em arquivo .json
+   ============================================================ */
+
+// ---- ícones SVG inline ----
+const IcoChevron = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>';
+const IcoPasta   = '<svg class="icon pasta" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>';
+const IcoDoc     = '<svg class="icon doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+const IcoHtml    = '<svg class="icon html" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9.5 12.5 8 14l1.5 1.5M14.5 12.5 16 14l-1.5 1.5"/></svg>';
+const IcoImg     = '<svg class="icon img" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 16-4.5-4.5L9 19"/></svg>';
+const IcoPdfBig  = '<svg viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+const iconFor = { pdf: IcoDoc, html: IcoHtml, img: IcoImg };
+
+const CORES = [['#f9d949','Amarelo'],['#7ac77a','Verde'],['#e57373','Vermelho'],['#64a5e8','Azul'],['#c98bd9','Roxo']];
+
+// ---- helpers básicos ----
+const $  = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+function escapeHtml(s){ return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function hl(raw, q){
+  raw = raw || '';
+  if(!q) return escapeHtml(raw);
+  const lower = raw.toLowerCase();
+  let out = '', i = 0, idx = lower.indexOf(q);
+  while(idx >= 0){
+    out += escapeHtml(raw.slice(i, idx)) + '<mark>' + escapeHtml(raw.slice(idx, idx + q.length)) + '</mark>';
+    i = idx + q.length;
+    idx = lower.indexOf(q, i);
+  }
+  return out + escapeHtml(raw.slice(i));
+}
+function uid(){ return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+function hoje(){ const d = new Date(); return String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + d.getFullYear(); }
+function agoraHora(){ return new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
+function isoDate(){ return new Date().toISOString().slice(0,10); }
+function fmtBytes(n){
+  if(!n) return '0 B';
+  if(n < 1024) return n + ' B';
+  if(n < 1048576) return (n/1024).toFixed(1) + ' KB';
+  if(n < 1073741824) return (n/1048576).toFixed(1) + ' MB';
+  return (n/1073741824).toFixed(2) + ' GB';
+}
+function sanitizeFilename(s){ return (s||'documento').replace(/[\\/:*?"<>|]+/g,'_').slice(0,120); }
+let toastTimer = null;
+function toast(msg){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> t.classList.add('hidden'), 4500);
+}
+
+// ---- IndexedDB: store 'files' (blobs) + store 'kv' (estado) ----
+let _db = null;
+function idb(){
+  return new Promise((res, rej)=>{
+    if(_db) return res(_db);
+    if(!window.indexedDB) return rej(new Error('IndexedDB indisponível'));
+    const rq = indexedDB.open('visualizador-docs', 1);
+    rq.onupgradeneeded = ()=>{
+      const d = rq.result;
+      if(!d.objectStoreNames.contains('files')) d.createObjectStore('files');
+      if(!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+    };
+    rq.onsuccess = ()=>{ _db = rq.result; res(_db); };
+    rq.onerror   = ()=> rej(rq.error);
+  });
+}
+async function idbReq(store, mode, fn){
+  const d = await idb();
+  return new Promise((res, rej)=>{
+    const tx = d.transaction(store, mode);
+    const rq = fn(tx.objectStore(store));
+    rq.onsuccess = ()=> res(rq.result);
+    rq.onerror   = ()=> rej(rq.error);
+  });
+}
+const idbPut   = (s,k,v)=> idbReq(s,'readwrite', o=> o.put(v,k));
+const idbGet   = (s,k)  => idbReq(s,'readonly',  o=> o.get(k));
+const idbDel   = (s,k)  => idbReq(s,'readwrite', o=> o.delete(k));
+const idbClear = (s)    => idbReq(s,'readwrite', o=> o.clear());
+
+// ---- estado persistente ----
+function defaultState(){
+  return {
+    header: { proc: 'Processo nº 1002166-17.2026.8.13.0145', meta: 'Visualização de Documentos' },
+    ordemDesc: true,
+    sidebarWidth: 410,
+    panelOpen: true,
+    lastDocId: null,
+    lastBackupAt: null,
+    collapsed: {},     // evId -> true
+    eventos: [],       // {id,num,data,titulo,docs:[{id,nome,tipo,kind,size,addedAt,updatedAt}]}
+    marcacoes: {},     // docId -> [{id,page,scroll,cor,texto,createdAt}]
+    marcadores: {},    // docId -> [{id,nome,page,scroll,createdAt}]
+  };
+}
+let state = defaultState();
+let persistTimer = null;
+function persistState(){ clearTimeout(persistTimer); persistTimer = setTimeout(persistStateNow, 250); }
+async function persistStateNow(){
+  clearTimeout(persistTimer);
+  try{ await idbPut('kv','state', state); }
+  catch(err){ console.error(err); toast('Erro ao gravar os dados: ' + err); }
+}
+
+// ---- caches em memória ----
+const blobCache = new Map();   // docId -> Blob
+const urlCache  = new Map();   // docId -> objectURL
+const htmlCache = new Map();   // docId -> string (fonte HTML corrente)
+async function getDocBlob(id){
+  if(blobCache.has(id)) return blobCache.get(id);
+  const b = await idbGet('files', id).catch(()=>null);
+  if(b) blobCache.set(id, b);
+  return b || null;
+}
+async function getDocURL(id){
+  if(urlCache.has(id)) return urlCache.get(id);
+  const b = await getDocBlob(id);
+  if(!b) return null;
+  const u = URL.createObjectURL(b);
+  urlCache.set(id, u);
+  return u;
+}
+async function getDocText(id){
+  if(htmlCache.has(id)) return htmlCache.get(id);
+  const b = await getDocBlob(id);
+  if(!b) return '';
+  const t = await b.text();
+  htmlCache.set(id, t);
+  return t;
+}
+function invalidateDoc(id){
+  const u = urlCache.get(id);
+  if(u){ URL.revokeObjectURL(u); urlCache.delete(id); }
+  blobCache.delete(id);
+}
+
+// ---- modelo ----
+let flatIds  = [];      // ids de documentos na ordem visual (navegação ‹ ›)
+let docAtual = null;    // id do documento aberto
+let editing  = false;   // modo de edição de HTML ativo
+let panelTab = 'marcadores';
+const tree  = $('#tree');
+const frame = $('#pdf-frame');
+
+function findDoc(id){
+  for(const ev of state.eventos){
+    const doc = ev.docs.find(d=> d.id === id);
+    if(doc) return { ev, doc };
+  }
+  return null;
+}
+function nextNum(){ return state.eventos.length ? Math.max(...state.eventos.map(e=>e.num)) + 1 : 1; }
+function detectKind(f){
+  const n = f.name.toLowerCase();
+  if(f.type === 'application/pdf' || n.endsWith('.pdf')) return 'pdf';
+  if(f.type === 'text/html' || n.endsWith('.html') || n.endsWith('.htm')) return 'html';
+  if(/^image\//.test(f.type) || /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(n)) return 'img';
+  return null;
+}
+
+/* ---------- Renderização da árvore ---------- */
+function render(){
+  const q = $('#busca').value.trim().toLowerCase();
+  const scrollPos = tree.scrollTop;
+  const evs = [...state.eventos].sort((a,b)=> state.ordemDesc ? b.num - a.num : a.num - b.num);
+  flatIds = [];
+  tree.innerHTML = '';
+  let totalDocs = 0;
+
+  if(!evs.length){
+    tree.innerHTML = '<div class="tree-empty">Nenhum documento ainda.<br><br>' +
+      'Use <b>+ Adicionar arquivos</b> no topo, arraste arquivos para cá,<br>' +
+      'ou crie um <b>✚ Novo HTML</b> para anotações.<br><br>' +
+      'Tudo o que você adicionar fica <b>salvo neste navegador</b>.</div>';
+    $('#contador').textContent = '0 eventos';
+    return;
+  }
+
+  evs.forEach(ev=>{
+    const node = document.createElement('div');
+    node.className = 'node evento';
+    const evMatch = !q || (ev.titulo||'').toLowerCase().includes(q);
+    let algumDoc = false;
+
+    const kidsHtml = ev.docs.map(doc=>{
+      flatIds.push(doc.id);
+      totalDocs++;
+      const bms   = (state.marcadores[doc.id]||[]).length;
+      const marks = (state.marcacoes[doc.id]||[]).length;
+      const marcTxt = (state.marcacoes[doc.id]||[]).map(m=>m.texto).join(' ');
+      const hitTxt = (doc.nome + ' ' + (doc.tipo||'') + ' ' + marcTxt).toLowerCase();
+      const match = !q || hitTxt.includes(q);
+      if(match) algumDoc = true;
+      const badges = (bms ? ' ★' + bms : '') + (marks ? ' ✎' + marks : '');
+      return '<div class="node doc' + ((q && !match) ? ' hidden' : '') + '">' +
+        '<div class="node-row' + (docAtual === doc.id ? ' sel' : '') + '" data-doc-id="' + doc.id + '">' +
+          '<span class="ocl leaf"></span>' +
+          '<input type="checkbox" class="chk" data-doc-id="' + doc.id + '" title="Selecionar documento">' +
+          (iconFor[doc.kind] || IcoDoc) +
+          '<span class="label" title="' + escapeHtml(doc.nome) + '">' + hl(doc.nome, q) +
+            '<span class="tag ' + doc.kind + '">' + doc.kind.toUpperCase() + '</span>' +
+            (doc.tipo ? '<span class="data">' + hl(doc.tipo, q) + '</span>' : '') +
+            (badges ? '<span class="badges">' + badges + '</span>' : '') +
+          '</span>' +
+          '<span class="row-actions">' +
+            '<button class="rowbtn" data-act="edit" data-doc="' + doc.id + '" title="Renomear / mover / rotular">✎</button>' +
+            '<button class="rowbtn" data-act="del" data-doc="' + doc.id + '" title="Excluir documento">🗑</button>' +
+          '</span>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    if(q && !algumDoc && !evMatch){ return; } // evento sem correspondência na busca
+
+    node.innerHTML =
+      '<div class="node-row" data-ev-id="' + ev.id + '">' +
+        '<span class="ocl">' + IcoChevron + '</span>' +
+        '<input type="checkbox" class="chk" data-ev-id="' + ev.id + '" title="Selecionar evento">' +
+        IcoPasta +
+        '<span class="label"><span class="num">' + ev.num + '</span>' + hl(ev.titulo, q) +
+          '<span class="data">' + escapeHtml(ev.data||'') + '</span></span>' +
+        '<span class="row-actions">' +
+          '<button class="rowbtn" data-act="edit" data-ev="' + ev.id + '" title="Renomear evento">✎</button>' +
+          '<button class="rowbtn" data-act="del" data-ev="' + ev.id + '" title="Excluir evento e seus documentos">🗑</button>' +
+        '</span>' +
+      '</div>' +
+      '<div class="node-children">' + kidsHtml + '</div>';
+
+    if(state.collapsed[ev.id] && !q) node.classList.add('collapsed');
+    tree.appendChild(node);
+  });
+
+  $('#contador').textContent = state.eventos.length + ' eventos · ' + totalDocs + ' documentos';
+  tree.scrollTop = scrollPos;
+}
+
+/* cliques na árvore (delegação) */
+tree.addEventListener('click', e=>{
+  const btn = e.target.closest('.rowbtn');
+  if(btn){
+    e.stopPropagation();
+    if(btn.dataset.doc){ btn.dataset.act === 'edit' ? dlgEditarDoc(btn.dataset.doc) : excluirDoc(btn.dataset.doc); }
+    else if(btn.dataset.ev){ btn.dataset.act === 'edit' ? dlgEditarEvento(btn.dataset.ev) : excluirEvento(btn.dataset.ev); }
+    return;
+  }
+  if(e.target.classList.contains('chk')) return;
+  const row = e.target.closest('.node-row');
+  if(!row) return;
+  if(row.dataset.docId){ abrirDoc(row.dataset.docId); return; }
+  if(row.dataset.evId){ toggleCollapse(row.dataset.evId); }
+});
+tree.addEventListener('change', e=>{
+  const c = e.target;
+  if(!c.classList.contains('chk') || !c.dataset.evId) return;
+  const node = c.closest('.node.evento');
+  if(node) node.querySelectorAll('.node-children .chk').forEach(k=> k.checked = c.checked);
+});
+function toggleCollapse(evId){
+  state.collapsed[evId] = !state.collapsed[evId];
+  persistState();
+  const row = tree.querySelector('.node-row[data-ev-id="' + evId + '"]');
+  if(row) row.parentElement.classList.toggle('collapsed', !!state.collapsed[evId]);
+}
+
+/* ---------- Abrir documento no viewer ---------- */
+async function abrirDoc(id, opts){
+  opts = opts || {};
+  const found = findDoc(id);
+  if(!found) return;
+  const doc = found.doc;
+
+  if(editing){
+    await htmlSaveNow();               // nunca perder edições pendentes
+    if(docAtual !== id) setEditing(false);
+  }
+  docAtual = id;
+  state.lastDocId = id;
+  persistState();
+
+  tree.querySelectorAll('.node-row.sel').forEach(r=> r.classList.remove('sel'));
+  const row = tree.querySelector('.node-row[data-doc-id="' + id + '"]');
+  if(row){ row.classList.add('sel'); row.scrollIntoView({block:'nearest'}); }
+
+  $('#vTitle').textContent = doc.nome + (doc.tipo ? ' (' + doc.tipo + ')' : '');
+  setStatus('');
+  $('#placeholder').classList.add('hidden');
+  frame.classList.remove('hidden');
+
+  if(doc.kind === 'html')     await showHtml(doc, opts);
+  else if(doc.kind === 'pdf') await showPdf(doc, opts.page);
+  else                        await showImg(doc);
+
+  atualizarNav();
+  renderPanel();
+}
+
+async function showPdf(doc, page){
+  const url = await getDocURL(doc.id);
+  if(!url){ mostrarSemArquivo(doc); return; }
+  frame.onload = null;
+  frame.removeAttribute('srcdoc');
+  frame.removeAttribute('sandbox');
+  const dest = url + (page ? '#page=' + page : '');
+  frame.src = 'about:blank';
+  requestAnimationFrame(()=>{ frame.src = dest; });
+}
+
+async function showImg(doc){
+  const url = await getDocURL(doc.id);
+  if(!url){ mostrarSemArquivo(doc); return; }
+  frame.onload = null;
+  frame.removeAttribute('srcdoc');
+  frame.removeAttribute('sandbox');
+  frame.src = url;
+}
+
+async function showHtml(doc, opts){
+  opts = opts || {};
+  const text = await getDocText(doc.id);
+  frame.removeAttribute('src');
+  // sandbox: bloqueia scripts do arquivo importado, mas mantém acesso p/ edição
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals allow-popups');
+  frame.onload = ()=> setupHtmlFrame(doc, opts);
+  frame.srcdoc = text || '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"></head><body></body></html>';
+}
+function setupHtmlFrame(doc, opts){
+  const d = frame.contentDocument;
+  if(!d) return;
+  if(editing && docAtual === doc.id){
+    try{ d.execCommand('styleWithCSS', false, true); }catch(err){}
+    d.designMode = 'on';
+    d.addEventListener('input', scheduleHtmlSave);
+    d.addEventListener('keydown', e=>{
+      if((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'){ e.preventDefault(); htmlSaveNow(); }
+    });
+  }else{
+    d.addEventListener('click', e=>{
+      const a = e.target.closest ? e.target.closest('a[href]') : null;
+      if(a){ e.preventDefault(); try{ window.open(a.href, '_blank'); }catch(err){} }
+    });
+  }
+  if(opts.scroll != null && frame.contentWindow){
+    frame.contentWindow.scrollTo(0, opts.scroll);
+  }
+}
+
+function mostrarSemArquivo(doc){
+  frame.classList.add('hidden');
+  const ph = $('#placeholder');
+  ph.classList.remove('hidden');
+  ph.innerHTML = IcoPdfBig + '<div>“' + escapeHtml(doc.nome) + '” está sem arquivo no armazenamento.</div>' +
+    '<div class="hint">O conteúdo pode ter sido apagado pelo navegador. Restaure um backup ou adicione o arquivo novamente.</div>';
+}
+function mostrarPlaceholder(){
+  frame.onload = null;
+  frame.removeAttribute('srcdoc');
+  frame.src = 'about:blank';
+  frame.classList.add('hidden');
+  const ph = $('#placeholder');
+  ph.classList.remove('hidden');
+  ph.innerHTML = IcoPdfBig + '<div>Selecione um documento na árvore à esquerda</div>' +
+    '<div class="hint">Os arquivos e marcações ficam salvos neste navegador. Use <b>⭳ Backup</b> para exportar uma cópia de segurança.</div>';
+  $('#vTitle').textContent = 'Nenhum documento aberto';
+  setStatus('');
+  atualizarNav();
+  renderPanel();
+}
+
+function atualizarNav(){
+  const idx = flatIds.indexOf(docAtual);
+  $('#vPrev').disabled = idx <= 0;
+  $('#vNext').disabled = idx < 0 || idx >= flatIds.length - 1;
+  const f = docAtual ? findDoc(docAtual) : null;
+  ['vOpen','vDown','vPrint','vBM','vNote'].forEach(id=> $('#' + id).disabled = !f);
+  $('#panelAdd').disabled = !f;
+  $('#vEdit').classList.toggle('hidden', !f || f.doc.kind !== 'html');
+}
+function setStatus(txt){ $('#saveStatus').textContent = txt || ''; }
+
+/* ---------- Edição de HTML com salvamento automático ---------- */
+let htmlSaveTimer = null, htmlDirty = false;
+function setEditing(on){
+  editing = on;
+  $('#fmtbar').classList.toggle('hidden', !on);
+  $('#vEdit').textContent = on ? '✓ Concluir edição' : '✎ Editar';
+  if(!on) setStatus('');
+}
+async function toggleEdit(){
+  const f = docAtual ? findDoc(docAtual) : null;
+  if(!f || f.doc.kind !== 'html') return;
+  if(editing){
+    await htmlSaveNow();
+    setEditing(false);
+    showHtml(f.doc);
+    toast('Edição concluída — alterações salvas.');
+  }else{
+    setEditing(true);
+    showHtml(f.doc);
+  }
+}
+function scheduleHtmlSave(){
+  htmlDirty = true;
+  setStatus('◌ salvando…');
+  clearTimeout(htmlSaveTimer);
+  htmlSaveTimer = setTimeout(htmlSaveNow, 800);
+}
+async function htmlSaveNow(){
+  clearTimeout(htmlSaveTimer);
+  if(!editing || !docAtual) return;
+  const f = findDoc(docAtual);
+  if(!f || f.doc.kind !== 'html') return;
+  const d = frame.contentDocument;
+  if(!d || !d.documentElement) return;
+  const html = '<!DOCTYPE html>\n' + d.documentElement.outerHTML;
+  htmlCache.set(docAtual, html);
+  invalidateDoc(docAtual);
+  const blob = new Blob([html], {type:'text/html'});
+  blobCache.set(docAtual, blob);
+  try{
+    await idbPut('files', docAtual, blob);
+    htmlDirty = false;
+    f.doc.size = blob.size;
+    f.doc.updatedAt = Date.now();
+    persistState();
+    setStatus('✓ salvo às ' + agoraHora());
+    renderFooter();
+  }catch(err){
+    setStatus('⚠ erro ao salvar');
+    toast('Erro ao salvar o documento: ' + err);
+  }
+}
+$('#vEdit').addEventListener('click', toggleEdit);
+
+/* barra de formatação (atua na seleção dentro do iframe) */
+$('#fmtbar').addEventListener('mousedown', e=>{ if(e.target.closest('button')) e.preventDefault(); });
+$('#fmtbar').addEventListener('click', e=>{
+  const b = e.target.closest('button');
+  if(!b || !editing) return;
+  const d = frame.contentDocument;
+  if(!d) return;
+  try{
+    d.execCommand('styleWithCSS', false, true);
+    d.execCommand(b.dataset.cmd, false, b.dataset.val || null);
+  }catch(err){}
+  scheduleHtmlSave();
+});
+
+/* ---------- Painel: marcadores (páginas nomeadas) e marcações ---------- */
+$$('.ptab').forEach(t=> t.addEventListener('click', ()=>{
+  panelTab = t.dataset.tab;
+  $$('.ptab').forEach(x=> x.classList.toggle('on', x === t));
+  renderPanel();
+}));
+$('#vPanel').addEventListener('click', ()=>{
+  state.panelOpen = !state.panelOpen;
+  $('#panel').classList.toggle('hidden', !state.panelOpen);
+  persistState();
+});
+$('#panelAdd').addEventListener('click', ()=>{ panelTab === 'marcadores' ? dlgMarcador() : dlgMarcacao(); });
+$('#vBM').addEventListener('click', ()=> dlgMarcador());
+$('#vNote').addEventListener('click', ()=> dlgMarcacao());
+
+function renderPanel(){
+  const body = $('#panel-body');
+  const f = docAtual ? findDoc(docAtual) : null;
+  $('#panel-doc').textContent = f ? f.doc.nome : 'nenhum documento aberto';
+  $('#panelAdd').textContent = panelTab === 'marcadores' ? '+ Novo marcador' : '+ Nova marcação';
+  if(!f){
+    body.innerHTML = '<div class="panel-empty">Abra um documento para criar<br>marcadores de página com nome<br>e marcações (anotações).<br><br>Tudo fica salvo automaticamente.</div>';
+    return;
+  }
+  const id = f.doc.id;
+  if(panelTab === 'marcadores'){
+    const list = state.marcadores[id] || [];
+    body.innerHTML = list.length ? list.map(m=>
+      '<div class="pitem" data-bm="' + m.id + '" title="Clique para ir até o local">' +
+        '<div class="pnome">★ ' + escapeHtml(m.nome) + '</div>' +
+        '<div class="pmeta">' + (m.page ? 'página ' + m.page : (m.scroll != null ? 'posição salva' : '')) + '</div>' +
+        '<span class="pacts">' +
+          '<button class="rowbtn" data-act="edit" title="Renomear">✎</button>' +
+          '<button class="rowbtn" data-act="del" title="Excluir">×</button>' +
+        '</span>' +
+      '</div>').join('')
+      : '<div class="panel-empty">Nenhum marcador neste documento.<br>Use <b>★ Marcador</b> para salvar<br>uma página com nome.</div>';
+  }else{
+    const list = [...(state.marcacoes[id] || [])].sort((a,b)=> (a.page||0) - (b.page||0));
+    body.innerHTML = list.length ? list.map(m=>
+      '<div class="pitem mk" data-mk="' + m.id + '" style="--mkcor:' + m.cor + '" title="Clique para ir até o local">' +
+        '<div class="pmeta">' + (m.page ? 'página ' + m.page : (m.scroll != null ? 'posição salva' : 'geral')) +
+          ' · ' + new Date(m.createdAt).toLocaleDateString('pt-BR') + '</div>' +
+        '<div class="ptexto">' + escapeHtml(m.texto) + '</div>' +
+        '<span class="pacts">' +
+          '<button class="rowbtn" data-act="edit" title="Editar">✎</button>' +
+          '<button class="rowbtn" data-act="del" title="Excluir">×</button>' +
+        '</span>' +
+      '</div>').join('')
+      : '<div class="panel-empty">Nenhuma marcação neste documento.<br>Use <b>✎ Marcação</b> para anotar<br>trechos importantes — elas não se perdem.</div>';
+  }
+}
+$('#panel-body').addEventListener('click', e=>{
+  if(!docAtual) return;
+  const item = e.target.closest('.pitem');
+  if(!item) return;
+  const isBm = !!item.dataset.bm;
+  const list = isBm ? (state.marcadores[docAtual]||[]) : (state.marcacoes[docAtual]||[]);
+  const m = list.find(x=> x.id === (item.dataset.bm || item.dataset.mk));
+  if(!m) return;
+  const btn = e.target.closest('.rowbtn');
+  if(btn){
+    if(btn.dataset.act === 'del'){
+      if(!confirm(isBm ? 'Excluir este marcador?' : 'Excluir esta marcação?')) return;
+      list.splice(list.indexOf(m), 1);
+      persistState(); renderPanel(); render();
+    }else{
+      isBm ? dlgMarcador(m) : dlgMarcacao(m);
+    }
+    return;
+  }
+  jumpTo(m);
+});
+function jumpTo(m){
+  const f = docAtual ? findDoc(docAtual) : null;
+  if(!f) return;
+  if(f.doc.kind === 'pdf'){
+    if(m.page) showPdf(f.doc, m.page);
+    else toast('Este item não tem página associada.');
+  }else if(f.doc.kind === 'html'){
+    if(m.scroll != null && frame.contentWindow) frame.contentWindow.scrollTo({top: m.scroll, behavior: 'smooth'});
+  }
+}
+
+function dlgMarcador(existing){
+  const f = docAtual ? findDoc(docAtual) : null;
+  if(!f){ toast('Abra um documento primeiro.'); return; }
+  const isPdf = f.doc.kind === 'pdf';
+  openModal({
+    title: existing ? 'Editar marcador' : 'Novo marcador de página',
+    body:
+      '<label>Nome do marcador<input id="m-nome" value="' + escapeHtml(existing ? existing.nome : '') + '" placeholder="Ex.: Sentença — dispositivo"></label>' +
+      (isPdf
+        ? '<label>Página<input id="m-page" type="number" min="1" value="' + (existing && existing.page ? existing.page : '') + '" placeholder="nº da página mostrado no leitor de PDF"></label>'
+        : '<div class="mhint">' + (existing ? 'O local salvo será mantido.' : 'A posição atual da rolagem do documento será salva com o marcador.') + '</div>'),
+    onOk: ()=>{
+      const nome = $('#m-nome').value.trim();
+      if(!nome){ toast('Dê um nome ao marcador.'); return false; }
+      if(existing){
+        existing.nome = nome;
+        if(isPdf){ const p = parseInt($('#m-page').value, 10); existing.page = p > 0 ? p : null; }
+      }else{
+        const m = { id: uid(), nome, createdAt: Date.now() };
+        if(isPdf){ const p = parseInt($('#m-page').value, 10); m.page = p > 0 ? p : null; }
+        else{ m.scroll = frame.contentWindow ? (frame.contentWindow.scrollY || 0) : 0; }
+        (state.marcadores[docAtual] = state.marcadores[docAtual] || []).push(m);
+      }
+      persistState(); renderPanel(); render();
+    }
+  });
+}
+
+function dlgMarcacao(existing){
+  const f = docAtual ? findDoc(docAtual) : null;
+  if(!f){ toast('Abra um documento primeiro.'); return; }
+  const isPdf = f.doc.kind === 'pdf';
+  const corSel = existing ? existing.cor : CORES[0][0];
+  openModal({
+    title: existing ? 'Editar marcação' : 'Nova marcação',
+    body:
+      (isPdf ? '<label>Página (opcional)<input id="mc-page" type="number" min="1" value="' + (existing && existing.page ? existing.page : '') + '" placeholder="nº da página a que se refere"></label>' : '') +
+      '<label>Cor</label><div class="cores">' +
+        CORES.map(c=> '<span class="cor-chip' + (c[0] === corSel ? ' selected' : '') + '" data-cor="' + c[0] + '" title="' + c[1] + '" style="background:' + c[0] + '"></span>').join('') +
+      '</div>' +
+      '<label>Anotação<textarea id="mc-texto" placeholder="Ex.: Aqui o juiz fixa os honorários em 10%…">' + escapeHtml(existing ? existing.texto : '') + '</textarea></label>' +
+      (!isPdf && !existing ? '<div class="mhint">A posição atual da rolagem será salva junto, para você voltar direto ao trecho.</div>' : ''),
+    onOk: ()=>{
+      const texto = $('#mc-texto').value.trim();
+      if(!texto){ toast('Escreva a anotação.'); return false; }
+      const chip = $('#modal-body .cor-chip.selected');
+      const cor = chip ? chip.dataset.cor : CORES[0][0];
+      if(existing){
+        existing.texto = texto; existing.cor = cor;
+        if(isPdf){ const p = parseInt($('#mc-page').value, 10); existing.page = p > 0 ? p : null; }
+      }else{
+        const m = { id: uid(), cor, texto, createdAt: Date.now() };
+        if(isPdf){ const p = parseInt($('#mc-page').value, 10); m.page = p > 0 ? p : null; }
+        else{ m.scroll = frame.contentWindow ? (frame.contentWindow.scrollY || 0) : 0; }
+        (state.marcacoes[docAtual] = state.marcacoes[docAtual] || []).push(m);
+      }
+      persistState(); renderPanel(); render();
+    }
+  });
+}
+
+/* ---------- Modal genérico ---------- */
+let modalOnOk = null;
+function openModal(cfg){
+  $('#modal-title').textContent = cfg.title;
+  $('#modal-body').innerHTML = cfg.body;
+  $('#modal-ok').textContent = cfg.okLabel || 'Salvar';
+  modalOnOk = cfg.onOk;
+  $('#modal-overlay').classList.remove('hidden');
+  const first = $('#modal-body').querySelector('input,select,textarea');
+  if(first) setTimeout(()=> first.focus(), 30);
+}
+function closeModal(){
+  $('#modal-overlay').classList.add('hidden');
+  $('#modal-body').innerHTML = '';
+  modalOnOk = null;
+}
+$('#modal-ok').addEventListener('click', ()=>{
+  if(modalOnOk && modalOnOk() === false) return;
+  closeModal();
+});
+$('#modal-cancel').addEventListener('click', closeModal);
+$('#modal-overlay').addEventListener('mousedown', e=>{ if(e.target.id === 'modal-overlay') closeModal(); });
+$('#modal-body').addEventListener('keydown', e=>{
+  if(e.key === 'Enter' && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')){
+    e.preventDefault();
+    $('#modal-ok').click();
+  }
+});
+$('#modal-body').addEventListener('click', e=>{
+  const chip = e.target.closest('.cor-chip');
+  if(chip){
+    $('#modal-body').querySelectorAll('.cor-chip').forEach(c=> c.classList.remove('selected'));
+    chip.classList.add('selected');
+  }
+});
+
+/* ---------- Adicionar arquivos (incorporação persistente) ---------- */
+let pendingFiles = null;
+function addFiles(fileList){
+  const arr = [...fileList].map(f=> ({f, kind: detectKind(f)})).filter(x=> x.kind);
+  const ignorados = fileList.length - arr.length;
+  if(!arr.length){ toast('Nenhum arquivo compatível (aceita PDF, HTML e imagens).'); return; }
+  pendingFiles = arr;
+  const opts = [...state.eventos].sort((a,b)=> b.num - a.num)
+    .map(ev=> '<option value="' + ev.id + '">' + ev.num + ' — ' + escapeHtml(ev.titulo) + '</option>').join('');
+  openModal({
+    title: 'Adicionar ' + arr.length + ' arquivo(s)',
+    okLabel: 'Adicionar',
+    body:
+      '<label>Adicionar em<select id="af-ev"><option value="__novo__">➕ Novo evento…</option>' + opts + '</select></label>' +
+      '<label id="af-tit-wrap">Título do novo evento<input id="af-titulo" value="Documentos carregados"></label>' +
+      '<div class="mhint">Os arquivos são gravados no armazenamento do navegador e continuam disponíveis nas próximas visitas.</div>' +
+      (ignorados ? '<div class="mhint">⚠ ' + ignorados + ' arquivo(s) ignorado(s) — apenas PDF, HTML e imagens são aceitos.</div>' : ''),
+    onOk: ()=>{ doAddFiles(); }
+  });
+  setTimeout(()=>{
+    const sel = $('#af-ev');
+    if(sel) sel.addEventListener('change', ()=> $('#af-tit-wrap').classList.toggle('hidden', sel.value !== '__novo__'));
+  }, 0);
+}
+async function doAddFiles(){
+  const selVal = $('#af-ev') ? $('#af-ev').value : '__novo__';
+  const titulo = $('#af-titulo') ? ($('#af-titulo').value.trim() || 'Documentos carregados') : 'Documentos carregados';
+  const files = pendingFiles || [];
+  pendingFiles = null;
+  let ev;
+  if(selVal === '__novo__'){
+    ev = { id: uid(), num: nextNum(), data: hoje(), titulo, docs: [] };
+    state.eventos.push(ev);
+  }else{
+    ev = state.eventos.find(x=> x.id === selVal);
+    if(!ev) return;
+  }
+  const added = [];
+  for(const {f, kind} of files){
+    const id = uid();
+    try{ await idbPut('files', id, f); }
+    catch(err){ toast('Erro ao gravar ' + f.name + ': ' + err); continue; }
+    blobCache.set(id, f);
+    const doc = {
+      id, kind,
+      nome: f.name.replace(/\.(pdf|html?|png|jpe?g|gif|webp|bmp|svg)$/i, ''),
+      tipo: '',
+      size: f.size,
+      addedAt: Date.now()
+    };
+    ev.docs.push(doc);
+    added.push(doc);
+  }
+  persistState();
+  pedirPersistencia();
+  render();
+  renderFooter();
+  if(added.length){
+    abrirDoc(added[0].id);
+    toast(added.length + ' arquivo(s) incorporado(s) — ficam salvos neste navegador. Lembre-se do ⭳ Backup periódico.');
+  }
+}
+
+/* ---------- Novo documento HTML (anotações/minutas) ---------- */
+function templateHtml(nome){
+  return '<!DOCTYPE html>\n<html lang="pt-BR"><head><meta charset="utf-8"><title>' + escapeHtml(nome) + '</title>' +
+    '<style>body{font-family:Georgia,"Times New Roman",serif;max-width:800px;margin:24px auto;padding:0 24px 60px;line-height:1.7;color:#222;background:#fff}' +
+    'h1,h2,h3{font-family:"Segoe UI",Arial,sans-serif;color:#1e3f70}</style></head>' +
+    '<body><h1>' + escapeHtml(nome) + '</h1><p>Escreva aqui…</p></body></html>';
+}
+function dlgNovoHtml(){
+  openModal({
+    title: 'Novo documento HTML',
+    okLabel: 'Criar',
+    body: '<label>Nome do documento<input id="nh-nome" placeholder="Ex.: Anotações da audiência"></label>' +
+      '<div class="mhint">O documento é criado já em modo de edição, com salvamento automático.</div>',
+    onOk: ()=>{
+      const nome = $('#nh-nome').value.trim();
+      if(!nome){ toast('Dê um nome ao documento.'); return false; }
+      criarNovoHtml(nome);
+    }
+  });
+}
+async function criarNovoHtml(nome){
+  let ev = state.eventos.find(e=> e.titulo === 'Anotações');
+  if(!ev){ ev = { id: uid(), num: nextNum(), data: hoje(), titulo: 'Anotações', docs: [] }; state.eventos.push(ev); }
+  const id = uid();
+  const html = templateHtml(nome);
+  const blob = new Blob([html], {type:'text/html'});
+  try{ await idbPut('files', id, blob); }
+  catch(err){ toast('Erro ao criar o documento: ' + err); return; }
+  blobCache.set(id, blob);
+  htmlCache.set(id, html);
+  ev.docs.push({ id, nome, tipo:'', kind:'html', size: blob.size, addedAt: Date.now() });
+  persistState();
+  render();
+  renderFooter();
+  await abrirDoc(id);
+  toggleEdit();
+}
+
+/* ---------- Eventos (pastas): criar, editar, excluir ---------- */
+function dlgNovoEvento(){
+  openModal({
+    title: 'Novo evento',
+    okLabel: 'Criar',
+    body: '<label>Título<input id="ev-titulo" placeholder="Ex.: Contestação"></label>' +
+      '<label>Data<input id="ev-data" value="' + hoje() + '"></label>',
+    onOk: ()=>{
+      const t = $('#ev-titulo').value.trim();
+      if(!t){ toast('Dê um título ao evento.'); return false; }
+      state.eventos.push({ id: uid(), num: nextNum(), data: $('#ev-data').value.trim() || hoje(), titulo: t, docs: [] });
+      persistState(); render();
+    }
+  });
+}
+function dlgEditarEvento(evId){
+  const ev = state.eventos.find(e=> e.id === evId);
+  if(!ev) return;
+  openModal({
+    title: 'Editar evento',
+    body: '<label>Título<input id="ev-titulo" value="' + escapeHtml(ev.titulo) + '"></label>' +
+      '<label>Data<input id="ev-data" value="' + escapeHtml(ev.data||'') + '"></label>',
+    onOk: ()=>{
+      const t = $('#ev-titulo').value.trim();
+      if(!t){ toast('Dê um título ao evento.'); return false; }
+      ev.titulo = t;
+      ev.data = $('#ev-data').value.trim();
+      persistState(); render();
+    }
+  });
+}
+async function excluirEvento(evId){
+  const ev = state.eventos.find(e=> e.id === evId);
+  if(!ev) return;
+  const n = ev.docs.length;
+  if(!confirm('Excluir o evento "' + ev.titulo + '"' + (n ? ' e seus ' + n + ' documento(s)' : '') + '?\nMarcadores e marcações desses documentos também serão removidos.')) return;
+  for(const doc of ev.docs){
+    delete state.marcacoes[doc.id];
+    delete state.marcadores[doc.id];
+    invalidateDoc(doc.id);
+    htmlCache.delete(doc.id);
+    try{ await idbDel('files', doc.id); }catch(err){}
+    if(docAtual === doc.id){ docAtual = null; state.lastDocId = null; setEditing(false); }
+  }
+  state.eventos.splice(state.eventos.indexOf(ev), 1);
+  delete state.collapsed[evId];
+  persistState(); render(); renderFooter();
+  if(!docAtual) mostrarPlaceholder();
+}
+
+/* ---------- Documentos: editar, excluir, baixar ---------- */
+function dlgEditarDoc(id){
+  const f = findDoc(id);
+  if(!f) return;
+  const evOpts = state.eventos.map(ev=>
+    '<option value="' + ev.id + '"' + (ev === f.ev ? ' selected' : '') + '>' + ev.num + ' — ' + escapeHtml(ev.titulo) + '</option>').join('');
+  openModal({
+    title: 'Editar documento',
+    body:
+      '<label>Nome<input id="ed-nome" value="' + escapeHtml(f.doc.nome) + '"></label>' +
+      '<label>Rótulo (tipo)<input id="ed-tipo" value="' + escapeHtml(f.doc.tipo||'') + '" placeholder="Ex.: SENT, CONT, PROC…"></label>' +
+      '<label>Evento<select id="ed-ev">' + evOpts + '</select></label>',
+    onOk: ()=>{
+      const nome = $('#ed-nome').value.trim();
+      if(!nome){ toast('Dê um nome ao documento.'); return false; }
+      f.doc.nome = nome;
+      f.doc.tipo = $('#ed-tipo').value.trim();
+      const nid = $('#ed-ev').value;
+      if(nid !== f.ev.id){
+        const alvo = state.eventos.find(e=> e.id === nid);
+        if(alvo){ f.ev.docs.splice(f.ev.docs.indexOf(f.doc), 1); alvo.docs.push(f.doc); }
+      }
+      persistState(); render();
+      if(docAtual === id) $('#vTitle').textContent = f.doc.nome + (f.doc.tipo ? ' (' + f.doc.tipo + ')' : '');
+      renderPanel();
+    }
+  });
+}
+async function excluirDoc(id){
+  const f = findDoc(id);
+  if(!f) return;
+  if(!confirm('Excluir "' + f.doc.nome + '"?\nO arquivo, seus marcadores e marcações serão removidos definitivamente.')) return;
+  f.ev.docs.splice(f.ev.docs.indexOf(f.doc), 1);
+  delete state.marcacoes[id];
+  delete state.marcadores[id];
+  invalidateDoc(id);
+  htmlCache.delete(id);
+  try{ await idbDel('files', id); }catch(err){}
+  if(docAtual === id){ docAtual = null; state.lastDocId = null; setEditing(false); mostrarPlaceholder(); }
+  persistState(); render(); renderFooter(); renderPanel();
+}
+const EXT_IMG = {'image/png':'.png','image/jpeg':'.jpg','image/gif':'.gif','image/webp':'.webp','image/svg+xml':'.svg','image/bmp':'.bmp'};
+async function baixarDoc(id){
+  const f = findDoc(id);
+  if(!f) return;
+  let blob;
+  if(f.doc.kind === 'html') blob = new Blob([await getDocText(id)], {type:'text/html'});
+  else blob = await getDocBlob(id);
+  if(!blob){ toast('Sem arquivo para baixar.'); return; }
+  const ext = f.doc.kind === 'pdf' ? '.pdf' : f.doc.kind === 'html' ? '.html' : (EXT_IMG[blob.type] || '.png');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = sanitizeFilename(f.doc.nome) + ext;
+  a.click();
+  setTimeout(()=> URL.revokeObjectURL(a.href), 60000);
+}
+
+/* ---------- Backup / restauração ---------- */
+function blobToDataURL(b){
+  return new Promise((res, rej)=>{
+    const r = new FileReader();
+    r.onload = ()=> res(r.result);
+    r.onerror = ()=> rej(r.error);
+    r.readAsDataURL(b);
+  });
+}
+function dataURLtoBlob(du, mimeFallback){
+  const i = du.indexOf(',');
+  const head = du.slice(0, i);
+  const mime = (head.match(/data:([^;]*)/)||[])[1] || mimeFallback || '';
+  const bin = atob(du.slice(i + 1));
+  const u = new Uint8Array(bin.length);
+  for(let j = 0; j < bin.length; j++) u[j] = bin.charCodeAt(j);
+  return new Blob([u], {type: mime});
+}
+async function exportarBackup(){
+  if(editing) await htmlSaveNow();
+  toast('Gerando backup…');
+  const arquivos = [];
+  for(const ev of state.eventos){
+    for(const doc of ev.docs){
+      const b = await getDocBlob(doc.id);
+      if(!b) continue;
+      try{ arquivos.push({ id: doc.id, mime: b.type || '', data: await blobToDataURL(b) }); }
+      catch(err){ console.error(err); }
+    }
+  }
+  const payload = { app:'visualizador-docs', versao:2, exportadoEm:new Date().toISOString(), state, arquivos };
+  const blob = new Blob([JSON.stringify(payload)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'backup-visualizador-' + isoDate() + '.json';
+  a.click();
+  setTimeout(()=> URL.revokeObjectURL(a.href), 60000);
+  state.lastBackupAt = Date.now();
+  persistState();
+  renderFooter();
+  toast('Backup exportado (' + fmtBytes(blob.size) + '). Guarde o arquivo em local seguro.');
+}
+async function importarBackup(file){
+  let data;
+  try{ data = JSON.parse(await file.text()); }
+  catch(err){ toast('Arquivo de backup inválido.'); return; }
+  if(!data || data.app !== 'visualizador-docs' || !data.state){ toast('Arquivo de backup inválido.'); return; }
+  const n = (data.arquivos||[]).length;
+  const quando = data.exportadoEm ? new Date(data.exportadoEm).toLocaleString('pt-BR') : 'data desconhecida';
+  if(!confirm('Restaurar backup de ' + quando + ' com ' + n + ' arquivo(s)?\n\nATENÇÃO: isso substitui TODOS os documentos e marcações atuais.')) return;
+  setEditing(false);
+  docAtual = null;
+  try{ await idbClear('files'); }catch(err){}
+  blobCache.clear(); htmlCache.clear();
+  urlCache.forEach(u=> URL.revokeObjectURL(u)); urlCache.clear();
+  for(const f of data.arquivos || []){
+    try{ await idbPut('files', f.id, dataURLtoBlob(f.data, f.mime)); }
+    catch(err){ console.error(err); }
+  }
+  state = Object.assign(defaultState(), data.state);
+  state.lastDocId = null;
+  await persistStateNow();
+  aplicarHeader();
+  render(); renderFooter(); renderPanel();
+  mostrarPlaceholder();
+  toast('Backup restaurado: ' + n + ' arquivo(s).');
+}
+
+/* ---------- Rodapé de armazenamento ---------- */
+async function renderFooter(){
+  let nDocs = 0, total = 0;
+  state.eventos.forEach(ev=> ev.docs.forEach(d=>{ nDocs++; total += d.size || 0; }));
+  let uso = '';
+  try{
+    if(navigator.storage && navigator.storage.estimate){
+      const est = await navigator.storage.estimate();
+      if(est && est.quota) uso = ' · ' + fmtBytes(est.usage || 0) + ' de ' + fmtBytes(est.quota) + ' do navegador';
+    }
+  }catch(err){}
+  const bk = state.lastBackupAt
+    ? 'Último backup: ' + new Date(state.lastBackupAt).toLocaleDateString('pt-BR')
+    : 'Backup: nunca exportado — recomendado';
+  $('#footer').textContent = '💾 ' + nDocs + ' arquivo(s) · ' + fmtBytes(total) + uso + '  |  ' + bk;
+}
+let persistPedida = false;
+async function pedirPersistencia(){
+  if(persistPedida) return;
+  persistPedida = true;
+  try{ if(navigator.storage && navigator.storage.persist) await navigator.storage.persist(); }catch(err){}
+}
+
+/* ---------- Cabeçalho editável ---------- */
+function aplicarHeader(){
+  $('#hProc').textContent = state.header.proc;
+  $('#hMeta').textContent = state.header.meta;
+}
+[['hProc','proc'],['hMeta','meta']].forEach(([hid,key])=>{
+  const el = $('#' + hid);
+  el.contentEditable = 'true';
+  el.spellcheck = false;
+  el.addEventListener('keydown', e=>{ if(e.key === 'Enter'){ e.preventDefault(); el.blur(); } });
+  el.addEventListener('blur', ()=>{
+    state.header[key] = el.textContent.trim();
+    persistState();
+  });
+});
+
+/* ---------- Eventos da UI ---------- */
+$('#busca').addEventListener('input', render);
+$('#btnExpand').addEventListener('click', ()=>{
+  state.collapsed = {};
+  persistState();
+  tree.querySelectorAll('.node.evento').forEach(n=> n.classList.remove('collapsed'));
+});
+$('#btnCollapse').addEventListener('click', ()=>{
+  state.eventos.forEach(ev=> state.collapsed[ev.id] = true);
+  persistState();
+  tree.querySelectorAll('.node.evento').forEach(n=> n.classList.add('collapsed'));
+});
+$('#btnOrdem').addEventListener('click', ()=>{
+  state.ordemDesc = !state.ordemDesc;
+  $('#btnOrdem').textContent = (state.ordemDesc ? 'Mais recentes' : 'Mais antigos') + ' ▾';
+  persistState();
+  render();
+});
+$('#btnAddFiles').addEventListener('click', ()=> $('#fileInput').click());
+$('#fileInput').addEventListener('change', e=>{ if(e.target.files.length) addFiles(e.target.files); e.target.value = ''; });
+$('#btnNovoHtml').addEventListener('click', dlgNovoHtml);
+$('#btnNovoEvento').addEventListener('click', dlgNovoEvento);
+$('#btnExportar').addEventListener('click', exportarBackup);
+$('#btnImportar').addEventListener('click', ()=> $('#backupInput').click());
+$('#backupInput').addEventListener('change', e=>{ if(e.target.files.length) importarBackup(e.target.files[0]); e.target.value = ''; });
+
+$('#vPrev').addEventListener('click', ()=>{ const i = flatIds.indexOf(docAtual); if(i > 0) abrirDoc(flatIds[i-1]); });
+$('#vNext').addEventListener('click', ()=>{ const i = flatIds.indexOf(docAtual); if(i >= 0 && i < flatIds.length-1) abrirDoc(flatIds[i+1]); });
+$('#vOpen').addEventListener('click', async ()=>{
+  if(!docAtual) return;
+  const f = findDoc(docAtual);
+  let url;
+  if(f && f.doc.kind === 'html'){ url = URL.createObjectURL(new Blob([await getDocText(docAtual)], {type:'text/html'})); }
+  else url = await getDocURL(docAtual);
+  if(url) window.open(url, '_blank');
+});
+$('#vDown').addEventListener('click', ()=>{ if(docAtual) baixarDoc(docAtual); });
+$('#vPrint').addEventListener('click', ()=>{
+  try{ frame.contentWindow.print(); }
+  catch(err){ toast('Não foi possível imprimir aqui — use "Abrir ↗" e imprima na nova aba.'); }
+});
+
+// Baixar selecionados (com pequeno intervalo para o navegador não bloquear)
+$('#btnBaixarSel').addEventListener('click', async ()=>{
+  const ids = [...tree.querySelectorAll('.doc .chk:checked')].map(c=> c.dataset.docId).filter(Boolean);
+  if(!ids.length){ alert('Selecione ao menos um documento.'); return; }
+  for(const id of ids){
+    await baixarDoc(id);
+    await new Promise(r=> setTimeout(r, 350));
+  }
+});
+
+// Navegação por teclado (setas)
+document.addEventListener('keydown', e=>{
+  if(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  if(e.target.isContentEditable) return;
+  if(!$('#modal-overlay').classList.contains('hidden')){
+    if(e.key === 'Escape') closeModal();
+    return;
+  }
+  const i = flatIds.indexOf(docAtual);
+  if(e.key === 'ArrowDown' && i >= 0 && i < flatIds.length-1){ e.preventDefault(); abrirDoc(flatIds[i+1]); }
+  if(e.key === 'ArrowUp' && i > 0){ e.preventDefault(); abrirDoc(flatIds[i-1]); }
+});
+
+// Salva o que estiver pendente ao sair da página
+window.addEventListener('beforeunload', e=>{
+  if(htmlDirty){
+    htmlSaveNow();
+    e.preventDefault();
+    e.returnValue = '';
+  }
+  persistStateNow();
+});
+
+/* ---------- Divisória arrastável ---------- */
+(function(){
+  const gutter = $('#gutter'), sb = $('#sidebar');
+  let dragging = false;
+  gutter.addEventListener('mousedown', ()=>{ dragging = true; document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none'; });
+  window.addEventListener('mousemove', e=>{
+    if(!dragging) return;
+    const w = Math.max(220, Math.min(e.clientX, window.innerWidth * 0.6));
+    sb.style.width = w + 'px';
+  });
+  window.addEventListener('mouseup', ()=>{
+    if(dragging){
+      state.sidebarWidth = parseInt(sb.style.width, 10) || 410;
+      persistState();
+    }
+    dragging = false;
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+  });
+})();
+
+/* ---------- Drag & drop de arquivos na página ---------- */
+['dragenter','dragover'].forEach(ev=> document.addEventListener(ev, e=>{ e.preventDefault(); document.body.classList.add('dragging'); }));
+['dragleave','drop'].forEach(ev=> document.addEventListener(ev, e=>{ e.preventDefault(); if(ev === 'drop' || e.clientX <= 0) document.body.classList.remove('dragging'); }));
+document.addEventListener('drop', e=>{
+  e.preventDefault();
+  document.body.classList.remove('dragging');
+  if(e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+});
+
+/* ---------- Inicialização ---------- */
+(async function init(){
+  if(!window.indexedDB){
+    toast('Este navegador não suporta armazenamento local (IndexedDB) — os arquivos NÃO ficarão salvos.');
+    render(); renderFooter(); renderPanel(); atualizarNav();
+    return;
+  }
+  try{
+    const saved = await idbGet('kv','state');
+    if(saved) state = Object.assign(defaultState(), saved);
+  }catch(err){
+    console.error(err);
+    toast('Não foi possível ler os dados salvos: ' + err);
+  }
+  aplicarHeader();
+  $('#sidebar').style.width = (state.sidebarWidth || 410) + 'px';
+  $('#panel').classList.toggle('hidden', !state.panelOpen);
+  $('#btnOrdem').textContent = (state.ordemDesc ? 'Mais recentes' : 'Mais antigos') + ' ▾';
+  render();
+  renderFooter();
+  renderPanel();
+  atualizarNav();
+  if(state.lastDocId && findDoc(state.lastDocId)) abrirDoc(state.lastDocId);
+})();
+</script>
+</body>
+</html>
